@@ -102,6 +102,9 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     with RouteAware, RouteAwareMixin, WidgetsBindingObserver {
   late final String heroTag;
 
+  /// Hero 动画 tag：与列表卡片的确定性 tag 一致；独立于 heroTag（controller 作用域）
+  late final String _heroAnimTag;
+
   late final VideoDetailController videoDetailController;
   late final VideoReplyController _videoReplyController;
   PlPlayerController? plPlayerController;
@@ -313,6 +316,10 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     // heroTag 是这组 GetX controller 的作用域标识。复用已有 controller
     // 时必须沿用其原 tag；这里只在页面初始化时决定一次，之后保持不变。
     heroTag = restoredController?.heroTag ?? Get.arguments['heroTag'];
+    final args = Get.arguments is Map ? Get.arguments as Map : const {};
+    _heroAnimTag =
+        args['heroAnimTag'] as String? ??
+        'video-hero-${args['cid'] ?? args['bvid'] ?? args['aid']}';
     if (restoredController != null && Get.arguments is Map) {
       // 附属 controller 的 onInit 仍从 Get.arguments 读取 heroTag，需在创建
       // 它们之前同步为同一作用域，避免主/附属 controller 的 tag 分裂。
@@ -2045,6 +2052,9 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
                       ),
                 showEpisodes: showEpisodes,
                 showViewPoints: showViewPoints,
+                loadingCover: isPipMode
+                    ? null
+                    : _buildLoadingCover(width: width, height: height),
               ),
       ),
     );
@@ -2053,6 +2063,24 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     return _pipRestoreInFlight
         ? IgnorePointer(child: Opacity(opacity: 0, child: player))
         : player;
+  }
+
+  /// 首帧出来前的封面占位：放进播放器内部、控制条下方，避免盖住返回/主页按钮
+  Widget _buildLoadingCover({required double width, required double height}) {
+    return Obx(() {
+      if (videoDetailController.plPlayerController.firstFrameRendered.value) {
+        return const SizedBox.shrink();
+      }
+      return NetworkImgLayer(
+        type: .emote,
+        quality: 60,
+        src: videoDetailController.cover.value,
+        width: width,
+        height: height,
+        cacheWidth: true,
+        getPlaceHolder: () => const SizedBox.shrink(),
+      );
+    });
   }
 
   late ThemeData theme;
@@ -2327,6 +2355,72 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
         ),
 
         plPlayer(width: width, height: height),
+
+        // 共享元素目标：转场期间显示封面，转场结束且已自动播放时隐藏。
+        // 只把封面图交给 Hero（不包 plPlayer），避免 f7e9fbaea 的播放器双渲染；
+        // transitionOnUserGestures 让预测性返回手势里也能飞（默认手势过渡不飞）。
+        Positioned.fill(
+          child: IgnorePointer(
+            child: Obx(() {
+              final autoPlay = videoDetailController.autoPlay;
+              // 播放器一旦挂载，封面占位就交给播放器内部的 _buildLoadingCover
+              // （位于控制条下方），外层 Hero 封面收起，不再盖住返回/主页按钮
+              final playerBuilt =
+                  videoDetailController.videoState.value &&
+                  autoPlay &&
+                  videoDetailController
+                          .plPlayerController
+                          .videoController !=
+                      null &&
+                  _isPageOwner;
+              final routeAnimation = ModalRoute.of(context)!.animation!;
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  AnimatedBuilder(
+                    animation: routeAnimation,
+                    builder: (context, child) {
+                      final hideCover =
+                          playerBuilt &&
+                          routeAnimation.status ==
+                              AnimationStatus.completed;
+                      // 播放器挂载前一直盖着封面，避免露出黑屏
+                      return Opacity(
+                        opacity: hideCover ? 0.0 : 1.0,
+                        child: child,
+                      );
+                    },
+                    child: Hero(
+                      tag: _heroAnimTag,
+                      transitionOnUserGestures: true,
+                      // 列表卡片和详情页的 memCacheWidth 不同，首次进入时详情页
+                      // 封面还在解码；默认 shuttle 用目标端会飞出一张空白图。
+                      // 统一用列表侧已经解码好的封面。
+                      flightShuttleBuilder: (
+                        flightContext,
+                        animation,
+                        direction,
+                        fromContext,
+                        toContext,
+                      ) => direction == HeroFlightDirection.push
+                          ? (fromContext.widget as Hero).child
+                          : (toContext.widget as Hero).child,
+                      child: NetworkImgLayer(
+                        type: .emote,
+                        quality: 60,
+                        src: videoDetailController.cover.value,
+                        width: width,
+                        height: height,
+                        cacheWidth: true,
+                        getPlaceHolder: () => const SizedBox.shrink(),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            }),
+          ),
+        ),
 
         Obx(() {
           if (!videoDetailController.autoPlay) {

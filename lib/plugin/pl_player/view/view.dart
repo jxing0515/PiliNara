@@ -99,6 +99,7 @@ class PLVideoPlayer extends StatefulWidget {
     required this.headerControl,
     this.bottomControl,
     this.danmuWidget,
+    this.loadingCover,
     this.showEpisodes,
     this.showViewPoints,
     this.isPipMode = false,
@@ -116,6 +117,10 @@ class PLVideoPlayer extends StatefulWidget {
   final Widget headerControl;
   final Widget? bottomControl;
   final Widget? danmuWidget;
+
+  /// 首帧渲染前的封面占位：放在播放器内部、头部/底部控制条下面，
+  /// 这样返回、返回主页等按钮不会被封面盖住
+  final Widget? loadingCover;
   final ugc.ShowEpisodes? showEpisodes;
   final VoidCallback? showViewPoints;
   final bool isPipMode;
@@ -1785,6 +1790,11 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
       children: <Widget>[
         _videoWidget,
 
+        if (widget.loadingCover case final cover?)
+          Positioned.fill(
+            child: IgnorePointer(child: cover),
+          ),
+
         if (widget.danmuWidget case final danmaku?)
           Positioned.fill(top: _kDanmakuTopInset, child: danmaku),
 
@@ -1911,6 +1921,38 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
               ),
             ),
           ),
+
+        /// 键盘快捷键（Z/X/C）倍速提示，显示于播放器内中下部
+        Obx(
+          () => AnimatedOpacity(
+            curve: Curves.easeInOut,
+            opacity:
+                plPlayerController.keyboardSpeedToast.value > 0 ? 1.0 : 0.0,
+            duration: const Duration(milliseconds: 150),
+            child: Align(
+              alignment: const Alignment(0, 0.65),
+              child: IgnorePointer(
+                ignoring: true,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
+                  decoration: const BoxDecoration(
+                    color: Color(0x88000000),
+                    borderRadius: BorderRadius.all(Radius.circular(16)),
+                  ),
+                  child: Text(
+                    plPlayerController.keyboardSpeedToast.value > 0
+                        ? '${plPlayerController.keyboardSpeedToast.value.toStringAsFixed(1)}x'
+                        : '',
+                    style: const TextStyle(color: Colors.white, fontSize: 20),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
 
         /// 时间进度 toast
         if (!isLive)
