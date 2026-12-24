@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:ffi';
 import 'dart:math' as math;
 
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:flutter/foundation.dart';
 import 'package:media_kit/ffi/src/allocation.dart';
 import 'package:media_kit/ffi/src/utf8.dart';
@@ -12,6 +13,25 @@ import 'package:media_kit/media_kit.dart';
 
 abstract final class VolumeBoost {
   static final _players = Expando<_VolumeBoostState>();
+
+  /// 桌面端界面 0–100% 均匀覆盖的 dB 跨度。
+  static const double _desktopVolumeRangeDb = 60;
+
+  /// mpv 的 `volume` 属性使用三次方增益曲线：`gain = (volume / 100)^3`。
+  /// 换算到 dB 时每 -60 dB 对应 `volume` 缩小 10 倍。
+  static const double _mpvVolumeDbScale = 60;
+
+  /// 桌面端把界面音量（0–1，即 0–100%）换算成 mpv 的 `volume` 属性值。
+  ///
+  /// 界面每 1% 对应固定 0.6 dB，避免直接透传时 mpv 三次方曲线造成的
+  /// “前段很陡、中后段越来越钝”。0 单独保留静音。
+  @visibleForTesting
+  static double desktopVolumeToMpvVolume(double volume) {
+    if (volume <= 0) return 0;
+    if (volume >= 1) return 100;
+    final db = _desktopVolumeRangeDb * (volume - 1);
+    return 100 * math.pow(10, db / _mpvVolumeDbScale).toDouble();
+  }
 
   static Future<void> setVolume(Player player, double volume) {
     if (!volume.isFinite || volume < 0) {
@@ -65,20 +85,27 @@ class _VolumeBoostState {
     }();
   }
 
+  double _nativeVolume(double volume) {
+    if (PlatformUtils.isDesktop && volume <= 1) {
+      return VolumeBoost.desktopVolumeToMpvVolume(volume);
+    }
+    return volume * 100;
+  }
+
   Future<void> _apply(double volume) async {
     if (volume <= 1) {
       await _removeFilter();
-      await player.setVolume(volume * 100);
+      await player.setVolume(_nativeVolume(volume));
       return;
     }
     if (_nativeOnly) {
-      await player.setVolume(volume * 100);
+      await player.setVolume(_nativeVolume(volume));
       return;
     }
     final available = _available ??= _hasAlimiter();
     if (available != true) {
       _nativeOnly = available == null;
-      await player.setVolume(volume * 100);
+      await player.setVolume(_nativeVolume(volume));
       return;
     }
 
@@ -123,7 +150,7 @@ class _VolumeBoostState {
   Future<void> _fallback(double volume) async {
     await _removeFilter();
     _nativeOnly = true;
-    await player.setVolume(volume * 100);
+    await player.setVolume(_nativeVolume(volume));
     debugPrint('VolumeBoost: command failed, using native volume until playback restart');
   }
 
