@@ -2,7 +2,6 @@
 
 import 'dart:async';
 import 'dart:ffi';
-import 'dart:io' show Platform;
 import 'dart:math' as math;
 
 import 'package:PiliPlus/utils/platform_utils.dart';
@@ -52,10 +51,6 @@ abstract final class VolumeBoost {
 
 class _VolumeBoostState {
   _VolumeBoostState(this.player) {
-    // 每个播放器只添加一次，放在手动增益和限幅之前。
-    if (Platform.isWindows) {
-      _update = _normalizeAudio();
-    }
     // 原生流随 Player 销毁关闭；只在播放重新初始化时恢复最新增益。
     player.playbackRestart.listen((_) {
       unawaited(_enqueue(() async {
@@ -67,17 +62,6 @@ class _VolumeBoostState {
         debugPrint('VolumeBoost: $error\n$stack');
       }));
     });
-  }
-
-  Future<void> _normalizeAudio() async {
-    final result = await player.commandWithResult([
-      'af',
-      'add',
-      '@pilinara_normalize:lavfi=[loudnorm=I=-16:LRA=11:TP=-1.5]',
-    ]);
-    if (result < 0) {
-      debugPrint('VolumeBoost: loudnorm unavailable ($result)');
-    }
   }
 
   static const _label = 'pilinara_volume_boost';
