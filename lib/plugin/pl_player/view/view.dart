@@ -70,6 +70,7 @@ import 'package:PiliPlus/utils/path_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/utils.dart';
+import 'package:PiliPlus/utils/volume_boost.dart';
 import 'package:canvas_danmaku/canvas_danmaku.dart';
 import 'package:collection/collection.dart';
 import 'package:easy_debounce/easy_throttle.dart';
@@ -1687,11 +1688,10 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
   }
 
   void _onPointerSignal(PointerSignalEvent event) {
-    if (event is PointerScrollEvent) {
-      final offset = -event.scrollDelta.dy / 4000;
-      final volume = clampDouble(
-        plPlayerController.volume.value + offset,
-        0.0,
+    if (event is PointerScrollEvent && event.scrollDelta.dy != 0) {
+      final volume = VolumeBoost.wheelVolume(
+        plPlayerController.volume.value,
+        event.scrollDelta.dy,
         plPlayerController.maxVolume,
       );
       plPlayerController.setVolume(volume);

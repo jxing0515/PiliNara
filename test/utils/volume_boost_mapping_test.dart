@@ -4,6 +4,16 @@ import 'package:PiliPlus/utils/volume_boost.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('wheel snaps in the scroll direction and respects boost limits', () {
+    final step = VolumeBoost.wheelVolume;
+    expect(step(0.32, -120, 1), 0.35);
+    expect(step(0.32, 120, 1), 0.30);
+    expect(step(0.35, -1, 1), 0.40);
+    expect(step(0, 1, 1), 0);
+    expect(step(1, -1, 1), 1);
+    expect(step(1, -1, 2), 1.05);
+  });
+
   group('VolumeBoost.desktopVolumeToMpvVolume', () {
     test('keeps silence at zero', () {
       expect(VolumeBoost.desktopVolumeToMpvVolume(0), 0);
